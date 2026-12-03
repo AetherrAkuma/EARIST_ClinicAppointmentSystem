@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth, AuthProvider } from './context/AuthContext';
 import { Navbar } from './components/common/Navbar';
 import { LandingPage } from './pages/LandingPage';
-import { LoginPage } from './pages/LoginPage';
-import { DoctorDashboard } from './pages/DoctorDashboard';
-import { AdminDashboard } from './pages/AdminDashboard';
-import { PatientDashboard } from './pages/PatientDashboard';
-import { DirectBookingWizard } from './components/patient/DirectBookingWizard';
-import { TrackAppointmentModal } from './components/patient/TrackAppointmentModal';
 import { UpdateBanner } from './components/common/UpdateBanner';
+
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const DoctorDashboard = lazy(() => import('./pages/DoctorDashboard').then((m) => ({ default: m.DoctorDashboard })));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const PatientDashboard = lazy(() => import('./pages/PatientDashboard').then((m) => ({ default: m.PatientDashboard })));
+const DirectBookingWizard = lazy(() => import('./components/patient/DirectBookingWizard').then((m) => ({ default: m.DirectBookingWizard })));
+const TrackAppointmentModal = lazy(() => import('./components/patient/TrackAppointmentModal').then((m) => ({ default: m.TrackAppointmentModal })));
 import {
   HeartPulse,
   MapPin,
@@ -68,69 +69,88 @@ const MainApp = () => {
       />
 
       <main className="flex-1 pb-20 sm:pb-0">
-        <AnimatePresence mode="wait">
-          {user ? (
-            <motion.div
-              key="authenticated-view"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.25 }}
-            >
-              {isAdmin && <AdminDashboard />}
-              {isDoctor && <DoctorDashboard />}
-              {!isAdmin && !isDoctor && <PatientDashboard />}
-            </motion.div>
-          ) : (
-            <motion.div
-              key={currentView}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.25 }}
-            >
-              {currentView === 'home' && (
-                <LandingPage
-                  onNavigate={(view) => setCurrentView(view)}
-                  onOpenBooking={() => handleOpenBooking(null)}
-                  onOpenTrack={handleOpenTrack}
-                />
-              )}
-              {currentView === 'login' && (
-                <LoginPage
-                  onNavigate={(view) => setCurrentView(view)}
-                  onOpenBooking={() => handleOpenBooking(null)}
-                  onOpenTrack={handleOpenTrack}
-                />
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <Suspense
+          fallback={
+            <div className="min-h-[50vh] flex items-center justify-center">
+              <div className="text-center space-y-2">
+                <div className="w-10 h-10 rounded-xl earist-gradient flex items-center justify-center text-earist-gold mx-auto shadow-md animate-pulse">
+                  <HeartPulse className="w-5 h-5" />
+                </div>
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Loading view...</p>
+              </div>
+            </div>
+          }
+        >
+          <AnimatePresence mode="wait">
+            {user ? (
+              <motion.div
+                key="authenticated-view"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.25 }}
+              >
+                {isAdmin && <AdminDashboard />}
+                {isDoctor && <DoctorDashboard />}
+                {!isAdmin && !isDoctor && <PatientDashboard />}
+              </motion.div>
+            ) : (
+              <motion.div
+                key={currentView}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.25 }}
+              >
+                {currentView === 'home' && (
+                  <LandingPage
+                    onNavigate={(view) => setCurrentView(view)}
+                    onOpenBooking={() => handleOpenBooking(null)}
+                    onOpenTrack={handleOpenTrack}
+                  />
+                )}
+                {currentView === 'login' && (
+                  <LoginPage
+                    onNavigate={(view) => setCurrentView(view)}
+                    onOpenBooking={() => handleOpenBooking(null)}
+                    onOpenTrack={handleOpenTrack}
+                  />
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </Suspense>
       </main>
 
       {/* Global Modals for Direct Booking and Ticket Tracking */}
-      <DirectBookingWizard
-        isOpen={isBookingOpen}
-        onClose={() => {
-          setIsBookingOpen(false);
-          setBookingInitialData(null);
-        }}
-        onBookingSuccess={() => {}}
-        initialData={bookingInitialData}
-      />
-      <TrackAppointmentModal
-        isOpen={isTrackOpen}
-        initialQuery={trackInitialQuery}
-        onClose={() => {
-          setIsTrackOpen(false);
-          setTrackInitialQuery('');
-        }}
-        onReschedule={(apptData) => {
-          setIsTrackOpen(false);
-          setTrackInitialQuery('');
-          handleOpenBooking(apptData);
-        }}
-      />
+      <Suspense fallback={null}>
+        {isBookingOpen && (
+          <DirectBookingWizard
+            isOpen={isBookingOpen}
+            onClose={() => {
+              setIsBookingOpen(false);
+              setBookingInitialData(null);
+            }}
+            onBookingSuccess={() => {}}
+            initialData={bookingInitialData}
+          />
+        )}
+        {isTrackOpen && (
+          <TrackAppointmentModal
+            isOpen={isTrackOpen}
+            initialQuery={trackInitialQuery}
+            onClose={() => {
+              setIsTrackOpen(false);
+              setTrackInitialQuery('');
+            }}
+            onReschedule={(apptData) => {
+              setIsTrackOpen(false);
+              setTrackInitialQuery('');
+              handleOpenBooking(apptData);
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* Campus Footer */}
       <footer className="bg-slate-900 text-slate-400 py-10 border-t border-slate-800 text-xs">

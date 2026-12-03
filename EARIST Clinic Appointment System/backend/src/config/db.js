@@ -1,4 +1,5 @@
 const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
 const path = require('path');
 
 const dbPath = path.join(__dirname, '../../earist_clinic.db');
@@ -242,6 +243,62 @@ function initSchema(database) {
   } catch (e) {
     console.error('Error adding additional appointments columns:', e);
   }
+
+  // Performance indexes for frequent slot, queue, tracking, and analytics queries
+  try {
+    database.exec(`
+      CREATE INDEX IF NOT EXISTS idx_appointments_slot_lookup ON appointments(assistant_id, appointment_date, status);
+      CREATE INDEX IF NOT EXISTS idx_appointments_id_number ON appointments(id_number);
+      CREATE INDEX IF NOT EXISTS idx_appointments_email ON appointments(email);
+      CREATE INDEX IF NOT EXISTS idx_appointments_date_status ON appointments(appointment_date, status);
+    `);
+  } catch (e) {
+    console.error('Error creating appointments indexes:', e);
+  }
 }
 
-module.exports = { getDb };
+/**
+ * Remove expired OTP verification rows older than 24 hours.
+ */
+function pruneExpiredOtpRecords() {
+  const database = getDb();
+  const result = database.prepare("DELETE FROM email_verifications WHERE expires_at < datetime('now', '-1 day')").run();
+  return result.changes || 0;
+}
+
+/**
+ * Create a daily SQLite snapshot using VACUUM INTO and retain the latest 7 backups.
+ */
+function backupDatabase(retentionDays = 7) {
+  const database = getDb();
+  const backupDir = path.join(__dirname, '../../backups');
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+
+  const now = new Date();
+  const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const backupFile = path.join(backupDir, `earist_clinic_${dateStamp}.db`);
+
+  if (!fs.existsSync(backupFile)) {
+    const escapedPath = backupFile.replace(/'/g, "''");
+    database.exec(`VACUUM INTO '${escapedPath}';`);
+  }
+
+  const files = fs.readdirSync(backupDir)
+    .filter((f) => f.startsWith('earist_clinic_') && f.endsWith('.db'))
+    .sort()
+    .reverse();
+
+  for (const oldFile of files.slice(retentionDays)) {
+    try {
+      fs.unlinkSync(path.join(backupDir, oldFile));
+    } catch (e) {
+      console.error('[backup] Could not remove old backup:', oldFile, e.message);
+    }
+  }
+
+  return backupFile;
+}
+
+module.exports = { getDb, pruneExpiredOtpRecords, backupDatabase };

@@ -1,6 +1,10 @@
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'earist_clinic_jwt_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET || (
+  process.env.NODE_ENV === 'production'
+    ? (() => { throw new Error('FATAL: JWT_SECRET environment variable must be set in production.'); })()
+    : 'earist_clinic_jwt_secret_key_2026'
+);
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];

@@ -3,11 +3,18 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { getDb } = require('../config/db');
 const { authenticateToken, JWT_SECRET } = require('../middleware/auth');
+const { createRateLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
 
+const loginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  message: 'Too many login attempts. Please wait 15 minutes before trying again.'
+});
+
 // POST /api/auth/login - Restricted to Medical Staff (Doctors/Nurses) and Administrators
-router.post('/login', (req, res) => {
+router.post('/login', loginLimiter, (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
@@ -74,6 +81,53 @@ router.get('/me', authenticateToken, (req, res) => {
       assistant_id,
       profile
     }
+  });
+});
+
+// POST /api/auth/change-password - Authenticated staff/admin self-service password update
+router.post('/change-password', authenticateToken, loginLimiter, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide both your current password and a new password.'
+    });
+  }
+
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    return res.status(400).json({
+      success: false,
+      message: 'New password must be at least 8 characters long.'
+    });
+  }
+
+  if (currentPassword === newPassword) {
+    return res.status(400).json({
+      success: false,
+      message: 'New password must be different from your current password.'
+    });
+  }
+
+  const db = getDb();
+  const user = db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(req.user.id);
+  if (!user) {
+    return res.status(404).json({ success: false, message: 'User account not found.' });
+  }
+
+  if (!bcrypt.compareSync(currentPassword, user.password_hash)) {
+    return res.status(401).json({
+      success: false,
+      message: 'Current password is incorrect.'
+    });
+  }
+
+  const newHash = bcrypt.hashSync(newPassword, 10);
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, user.id);
+
+  return res.json({
+    success: true,
+    message: 'Password updated successfully.'
   });
 });
 

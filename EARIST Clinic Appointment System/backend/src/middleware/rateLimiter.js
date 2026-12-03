@@ -10,7 +10,11 @@ function createRateLimiter({
   const hits = new Map();
 
   return (req, res, next) => {
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    const cfIp = req.headers['cf-connecting-ip'];
+    const forwarded = req.headers['x-forwarded-for']
+      ? String(req.headers['x-forwarded-for']).split(',')[0].trim()
+      : null;
+    const ip = (cfIp ? String(cfIp).trim() : null) || req.ip || forwarded || req.socket?.remoteAddress || '127.0.0.1';
     const now = Date.now();
     const timestamps = hits.get(ip) || [];
 

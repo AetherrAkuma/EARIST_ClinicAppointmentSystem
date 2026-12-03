@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { ChangePasswordModal } from './ChangePasswordModal';
 import {
   Activity,
   LogOut,
@@ -15,12 +16,14 @@ import {
   LogIn,
   Clock,
   MapPin,
-  ChevronRight
+  ChevronRight,
+  KeyRound
 } from 'lucide-react';
 
 export const Navbar = ({ currentTab, onNavigate, onOpenBooking, onOpenTrack }) => {
   const { user, logout, isAdmin, isDoctor, isPatient } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
 
   const closeMenu = () => setMobileMenuOpen(false);
 
@@ -74,6 +77,15 @@ export const Navbar = ({ currentTab, onNavigate, onOpenBooking, onOpenTrack }) =
                       </p>
                     </div>
                   </div>
+
+                  <button
+                    onClick={() => setChangePasswordOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-earist-crimson hover:bg-slate-100 rounded-xl transition-colors border border-transparent hover:border-slate-200 cursor-pointer"
+                    title="Change account password"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>Password</span>
+                  </button>
 
                   <button
                     onClick={logout}
@@ -235,16 +247,28 @@ export const Navbar = ({ currentTab, onNavigate, onOpenBooking, onOpenTrack }) =
                 </button>
 
                 {user ? (
-                  <button
-                    onClick={() => {
-                      closeMenu();
-                      logout();
-                    }}
-                    className="w-full text-left py-2.5 px-3 rounded-lg text-rose-600 hover:bg-rose-50 flex items-center gap-2.5"
-                  >
-                    <LogOut className="w-4 h-4 text-rose-500" />
-                    Sign Out Account
-                  </button>
+                  <>
+                    <button
+                      onClick={() => {
+                        closeMenu();
+                        setChangePasswordOpen(true);
+                      }}
+                      className="w-full text-left py-2.5 px-3 rounded-lg text-slate-700 hover:bg-slate-50 flex items-center gap-2.5"
+                    >
+                      <KeyRound className="w-4 h-4 text-slate-500" />
+                      Change Password
+                    </button>
+                    <button
+                      onClick={() => {
+                        closeMenu();
+                        logout();
+                      }}
+                      className="w-full text-left py-2.5 px-3 rounded-lg text-rose-600 hover:bg-rose-50 flex items-center gap-2.5"
+                    >
+                      <LogOut className="w-4 h-4 text-rose-500" />
+                      Sign Out Account
+                    </button>
+                  </>
                 ) : (
                   <button
                     onClick={() => {
@@ -289,6 +313,10 @@ export const Navbar = ({ currentTab, onNavigate, onOpenBooking, onOpenTrack }) =
           </div>
         </div>
       )}
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </>
   );
 };

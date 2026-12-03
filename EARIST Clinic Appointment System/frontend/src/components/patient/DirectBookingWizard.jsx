@@ -253,6 +253,20 @@ export const DirectBookingWizard = ({ isOpen, onClose, onBookingSuccess, initial
       setIsAutoFilled(true);
     } else {
       try {
+        const draftRaw = sessionStorage.getItem('earist_booking_draft');
+        if (draftRaw) {
+          const draft = JSON.parse(draftRaw);
+          if (draft.formData) setFormData((prev) => ({ ...prev, ...draft.formData }));
+          if (draft.patientType) setPatientType(draft.patientType);
+          if (draft.bookingMode) setBookingMode(draft.bookingMode);
+          if (draft.step && draft.step >= 1 && draft.step <= 4) setStep(draft.step);
+          if (typeof draft.isEmailVerified === 'boolean') setIsEmailVerified(draft.isEmailVerified);
+          if (typeof draft.otpSent === 'boolean') setOtpSent(draft.otpSent);
+          return;
+        }
+      } catch (e) {}
+
+      try {
         const saved = localStorage.getItem('earist_clinic_patient');
         if (saved) {
           const parsed = JSON.parse(saved);
@@ -281,6 +295,24 @@ export const DirectBookingWizard = ({ isOpen, onClose, onBookingSuccess, initial
       } catch (e) {}
     }
   }, [initialData]);
+
+  // Persist active booking draft across accidental refreshes
+  useEffect(() => {
+    if (!isOpen || confirmedTicket || initialData) return;
+    try {
+      sessionStorage.setItem(
+        'earist_booking_draft',
+        JSON.stringify({
+          step,
+          patientType,
+          bookingMode,
+          isEmailVerified,
+          otpSent,
+          formData
+        })
+      );
+    } catch (e) {}
+  }, [isOpen, confirmedTicket, initialData, step, patientType, bookingMode, isEmailVerified, otpSent, formData]);
 
   const handleClearAutoFill = () => {
     localStorage.removeItem('earist_clinic_patient');
@@ -590,6 +622,10 @@ export const DirectBookingWizard = ({ isOpen, onClose, onBookingSuccess, initial
             address: formData.address
           })
         );
+      } catch (e) {}
+
+      try {
+        sessionStorage.removeItem('earist_booking_draft');
       } catch (e) {}
 
       setConfirmedTicket({

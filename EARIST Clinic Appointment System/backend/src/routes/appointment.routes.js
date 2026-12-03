@@ -6,9 +6,10 @@ const { authenticateToken, requireRole, JWT_SECRET } = require('../middleware/au
 const { sendAppointmentConfirmationEmail, sendOtpVerificationEmail, sendPrescriptionEmail, sendAppointmentStatusEmail } = require('../services/email.service');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 const { verifyTurnstileToken } = require('../services/turnstile.service');
+const { emitQueueUpdate, subscribeQueueUpdates } = require('../services/queueEvents');
 
 const router = express.Router();
-const SECURITY_HMAC_SECRET = process.env.JWT_SECRET || 'earist_clinic_sec_2026';
+const SECURITY_HMAC_SECRET = JWT_SECRET;
 
 // Rate limiters for public endpoints
 const otpLimiter = createRateLimiter({
@@ -37,17 +38,22 @@ function getLocalDateString(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-// Check if request carries a valid staff/admin JWT
-function isStaffRequest(req) {
+// Decode JWT if present (returns user payload or null)
+function getAuthenticatedUser(req) {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   try {
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET);
-    return ['assistant', 'admin'].includes(decoded.role);
+    return jwt.verify(token, JWT_SECRET);
   } catch (e) {
-    return false;
+    return null;
   }
+}
+
+// Check if request carries a valid staff/admin JWT
+function isStaffRequest(req) {
+  const decoded = getAuthenticatedUser(req);
+  return Boolean(decoded && ['assistant', 'admin'].includes(decoded.role));
 }
 
 // Dispatch status email and record result in email_notifications
@@ -243,7 +249,7 @@ router.post('/verify-otp', (req, res) => {
 });
 
 // POST /api/appointments/public-book - Direct student/faculty booking (NO signup required!)
-router.post('/public-book', async (req, res) => {
+router.post('/public-book', bookingLimiter, async (req, res) => {
   const {
     // Bot prevention
     website_hp,
@@ -505,6 +511,8 @@ router.post('/public-book', async (req, res) => {
     }
   }
 
+  emitQueueUpdate({ action: 'booked', assistant_id, reference_code: referenceCode });
+
   return res.status(201).json({
     success: true,
     message: 'Clinic appointment successfully confirmed!',
@@ -650,6 +658,8 @@ router.post('/book', authenticateToken, async (req, res) => {
     symptoms: symptomsStr
   }).catch((err) => console.error('[Appointment Routes] Booking confirmation email error:', err));
 
+  emitQueueUpdate({ action: 'booked', assistant_id, reference_code: referenceCode });
+
   return res.status(201).json({
     success: true,
     message: 'Clinic appointment successfully confirmed!',
@@ -703,7 +713,7 @@ router.get('/track/:reference', trackLimiter, (req, res) => {
   }
 
   // Calculate live queue rank if appointment is today and status is active
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalDateString();
   const isToday = appointment.appointment_date === today;
   let queuePosition = null;
   let patientsAhead = 0;
@@ -771,6 +781,59 @@ router.get('/track/:reference', trackLimiter, (req, res) => {
       patients_ahead: patientsAhead,
       total_in_queue_today: totalInQueueToday
     }
+  });
+});
+
+// GET /api/appointments/queue/stream - Real-time Server-Sent Events (SSE) queue updates
+router.get('/queue/stream', (req, res) => {
+  const authHeader = req.headers.authorization;
+  const rawToken = (authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null) || req.query.token;
+
+  if (!rawToken) {
+    return res.status(401).json({ success: false, message: 'Authentication required for queue stream.' });
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(String(rawToken), JWT_SECRET);
+  } catch (e) {
+    return res.status(403).json({ success: false, message: 'Invalid or expired stream token.' });
+  }
+
+  if (!['assistant', 'admin'].includes(decoded.role)) {
+    return res.status(403).json({ success: false, message: 'Staff or admin role required.' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  const sendEvent = (eventName, payload) => {
+    res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  sendEvent('connected', { role: decoded.role, assistant_id: decoded.assistant_id || null });
+
+  const unsubscribe = subscribeQueueUpdates((payload) => {
+    const isRelevant =
+      decoded.role === 'admin' ||
+      !payload.assistant_id ||
+      !decoded.assistant_id ||
+      payload.assistant_id === Number(decoded.assistant_id);
+    if (isRelevant) {
+      sendEvent('queue_updated', payload);
+    }
+  });
+
+  const heartbeat = setInterval(() => {
+    res.write(': ping\n\n');
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    unsubscribe();
   });
 });
 
@@ -915,6 +978,8 @@ router.post('/walk-in', authenticateToken, requireRole(['assistant', 'admin']), 
     spo2 !== undefined && spo2 !== '' ? parseInt(spo2, 10) : null,
     weight_kg !== undefined && weight_kg !== '' ? parseFloat(weight_kg) : null
   );
+
+  emitQueueUpdate({ action: 'walk_in', assistant_id: targetAssistantId, reference_code: referenceCode });
 
   return res.status(201).json({
     success: true,
@@ -1101,6 +1166,8 @@ router.patch('/:id/status', authenticateToken, requireRole(['assistant', 'admin'
           } catch (notifErr) {}
         });
 
+        emitQueueUpdate({ action: 'status_updated', assistant_id: updatedAppt.assistant_id, reference_code: updatedAppt.reference_code });
+
         return res.json({
           success: true,
           message: `Appointment marked as Completed. Prescription and medical summary dispatched to ${targetPatientEmail}.`,
@@ -1112,6 +1179,8 @@ router.patch('/:id/status', authenticateToken, requireRole(['assistant', 'admin'
     }
   }
 
+  emitQueueUpdate({ action: 'status_updated', assistant_id: appointment.assistant_id, reference_code: appointment.reference_code });
+
   return res.json({
     success: true,
     message: `Appointment status updated to: ${status || appointment.status}`
@@ -1119,20 +1188,36 @@ router.patch('/:id/status', authenticateToken, requireRole(['assistant', 'admin'
 });
 
 // PATCH /api/appointments/:reference/check-in - Self or Desk Check-In
-router.patch('/:reference/check-in', (req, res) => {
+router.patch('/:reference/check-in', trackLimiter, (req, res) => {
   const { reference } = req.params;
+  const { id_number } = req.body || {};
   const db = getDb();
+  const staff = isStaffRequest(req);
 
-  const appointment = db.prepare(`
-    SELECT ap.*, ast.room_number, d_u.first_name AS doctor_first_name, d_u.last_name AS doctor_last_name
-    FROM appointments ap
-    JOIN assistants ast ON ap.assistant_id = ast.assistant_id
-    JOIN users d_u ON ast.user_id = d_u.id
-    WHERE ap.reference_code = ? OR ap.appointment_id = ?
-  `).get(reference, reference);
+  const appointment = staff
+    ? db.prepare(`
+        SELECT ap.*, ast.room_number, d_u.first_name AS doctor_first_name, d_u.last_name AS doctor_last_name
+        FROM appointments ap
+        JOIN assistants ast ON ap.assistant_id = ast.assistant_id
+        JOIN users d_u ON ast.user_id = d_u.id
+        WHERE ap.reference_code = ? OR ap.appointment_id = ?
+      `).get(reference, reference)
+    : db.prepare(`
+        SELECT ap.*, ast.room_number, d_u.first_name AS doctor_first_name, d_u.last_name AS doctor_last_name
+        FROM appointments ap
+        JOIN assistants ast ON ap.assistant_id = ast.assistant_id
+        JOIN users d_u ON ast.user_id = d_u.id
+        WHERE UPPER(ap.reference_code) = UPPER(?)
+      `).get(reference);
 
   if (!appointment) {
     return res.status(404).json({ success: false, message: 'Appointment not found.' });
+  }
+
+  if (!staff) {
+    if (!id_number || !appointment.id_number || appointment.id_number.trim().toUpperCase() !== String(id_number).trim().toUpperCase()) {
+      return res.status(403).json({ success: false, message: 'Please verify your ID number to check in.' });
+    }
   }
 
   if (['Completed', 'Cancelled', 'NoShow'].includes(appointment.status)) {
@@ -1151,11 +1236,7 @@ router.patch('/:reference/check-in', (req, res) => {
   }
 
   // Date validation: can only check in on the scheduled appointment date
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  const today = `${year}-${month}-${day}`;
+  const today = getLocalDateString();
 
   if (appointment.appointment_date !== today) {
     return res.status(400).json({
@@ -1177,6 +1258,8 @@ router.patch('/:reference/check-in', (req, res) => {
     JOIN users d_u ON ast.user_id = d_u.id
     WHERE ap.appointment_id = ?
   `).get(appointment.appointment_id);
+
+  emitQueueUpdate({ action: 'checked_in', assistant_id: updatedAppointment.assistant_id, reference_code: updatedAppointment.reference_code });
 
   return res.json({
     success: true,
@@ -1201,6 +1284,7 @@ router.patch('/:id/no-show', authenticateToken, requireRole(['assistant', 'admin
 
   db.prepare("UPDATE appointments SET status = 'NoShow' WHERE appointment_id = ?").run(appointment.appointment_id);
   dispatchAndLogStatusEmail(db, appointment, 'NoShow');
+  emitQueueUpdate({ action: 'no_show', assistant_id: appointment.assistant_id, reference_code: appointment.reference_code });
 
   return res.json({
     success: true,
@@ -1209,7 +1293,7 @@ router.patch('/:id/no-show', authenticateToken, requireRole(['assistant', 'admin
 });
 
 // PATCH /api/appointments/:reference/reschedule - In-place reschedule keeping the same reference code
-router.patch('/:reference/reschedule', async (req, res) => {
+router.patch('/:reference/reschedule', trackLimiter, async (req, res) => {
   const { reference } = req.params;
   const { appointment_date, time_slot, assistant_id, reschedule_reason, service_type, id_number } = req.body;
   const db = getDb();
@@ -1221,15 +1305,19 @@ router.patch('/:reference/reschedule', async (req, res) => {
     });
   }
 
-  const staff = isStaffRequest(req);
+  const authUser = getAuthenticatedUser(req);
+  const staff = Boolean(authUser && ['assistant', 'admin'].includes(authUser.role));
   const appointment = staff
     ? db.prepare('SELECT * FROM appointments WHERE reference_code = ? OR appointment_id = ?').get(reference, reference)
     : db.prepare('SELECT * FROM appointments WHERE UPPER(reference_code) = UPPER(?)').get(reference);
   if (!appointment) {
     return res.status(404).json({ success: false, message: 'Appointment record not found.' });
   }
-  if (!staff && id_number && appointment.id_number && appointment.id_number.trim().toUpperCase() !== String(id_number).trim().toUpperCase()) {
-    return res.status(403).json({ success: false, message: 'ID number does not match this appointment.' });
+  if (!staff) {
+    const providedId = id_number || authUser?.id_number;
+    if (!providedId || !appointment.id_number || appointment.id_number.trim().toUpperCase() !== String(providedId).trim().toUpperCase()) {
+      return res.status(403).json({ success: false, message: 'ID number verification is required to reschedule this appointment.' });
+    }
   }
 
   if (['Completed', 'Cancelled', 'NoShow'].includes(appointment.status)) {
@@ -1361,6 +1449,8 @@ router.patch('/:reference/reschedule', async (req, res) => {
     }).catch(err => console.error('Error sending rescheduled confirmation email:', err));
   }
 
+  emitQueueUpdate({ action: 'rescheduled', assistant_id: targetAssistantId, reference_code: updatedAppointment.reference_code });
+
   return res.json({
     success: true,
     message: `Appointment successfully rescheduled to ${appointment_date} (${time_slot}) with Dr. ${targetDoctor.first_name} ${targetDoctor.last_name}.`,
@@ -1369,20 +1459,24 @@ router.patch('/:reference/reschedule', async (req, res) => {
 });
 
 // PATCH /api/appointments/:id/cancel - Cancel appointment with optional reason
-router.patch('/:id/cancel', (req, res) => {
+router.patch('/:id/cancel', trackLimiter, (req, res) => {
   const { id } = req.params;
   const { cancellation_reason, reason, id_number } = req.body || {};
   const db = getDb();
 
-  const staff = isStaffRequest(req);
-  const appointment = staff
-    ? db.prepare('SELECT * FROM appointments WHERE appointment_id = ? OR reference_code = ?').get(id, id)
+  const authUser = getAuthenticatedUser(req);
+  const staff = Boolean(authUser && ['assistant', 'admin'].includes(authUser.role));
+  const appointment = (staff || authUser)
+    ? db.prepare('SELECT * FROM appointments WHERE appointment_id = ? OR UPPER(reference_code) = UPPER(?)').get(id, id)
     : db.prepare('SELECT * FROM appointments WHERE UPPER(reference_code) = UPPER(?)').get(id);
   if (!appointment) {
     return res.status(404).json({ success: false, message: 'Appointment record not found.' });
   }
-  if (!staff && id_number && appointment.id_number && appointment.id_number.trim().toUpperCase() !== String(id_number).trim().toUpperCase()) {
-    return res.status(403).json({ success: false, message: 'ID number does not match this appointment.' });
+  if (!staff) {
+    const providedId = id_number || authUser?.id_number;
+    if (!providedId || !appointment.id_number || appointment.id_number.trim().toUpperCase() !== String(providedId).trim().toUpperCase()) {
+      return res.status(403).json({ success: false, message: 'ID number verification is required to cancel this appointment.' });
+    }
   }
   if (['Completed', 'Cancelled', 'NoShow'].includes(appointment.status)) {
     return res.status(400).json({
@@ -1400,6 +1494,7 @@ router.patch('/:id/cancel', (req, res) => {
   `).run(cancelReason, appointment.appointment_id);
 
   dispatchAndLogStatusEmail(db, appointment, 'Cancelled', cancelReason);
+  emitQueueUpdate({ action: 'cancelled', assistant_id: appointment.assistant_id, reference_code: appointment.reference_code });
 
   return res.json({ success: true, message: 'Appointment successfully cancelled.' });
 });
