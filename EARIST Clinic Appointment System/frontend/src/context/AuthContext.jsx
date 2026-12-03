@@ -49,23 +49,6 @@ export const AuthProvider = ({ children }) => {
     return data.user;
   };
 
-  const register = async (formData) => {
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(formData)
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.message || 'Registration failed');
-    }
-    setToken(data.token);
-    setUser(data.user);
-    localStorage.setItem('earist_token', data.token);
-    localStorage.setItem('earist_user', JSON.stringify(data.user));
-    return data.user;
-  };
-
   const logout = () => {
     setUser(null);
     setToken(null);
@@ -80,7 +63,6 @@ export const AuthProvider = ({ children }) => {
         token,
         loading,
         login,
-        register,
         logout,
         isAdmin: user?.role === 'admin',
         isDoctor: user?.role === 'assistant',

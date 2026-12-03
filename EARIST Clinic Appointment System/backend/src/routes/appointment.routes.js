@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { getDb } = require('../config/db');
 const { authenticateToken, requireRole, JWT_SECRET } = require('../middleware/auth');
-const { sendAppointmentConfirmationEmail, sendOtpVerificationEmail, sendPrescriptionEmail } = require('../services/email.service');
+const { sendAppointmentConfirmationEmail, sendOtpVerificationEmail, sendPrescriptionEmail, sendAppointmentStatusEmail } = require('../services/email.service');
 const { createRateLimiter } = require('../middleware/rateLimiter');
 const { verifyTurnstileToken } = require('../services/turnstile.service');
 
@@ -28,6 +28,63 @@ const trackLimiter = createRateLimiter({
   max: 30,
   message: 'Too many tracking requests. Please slow down.'
 });
+
+// Format local date as YYYY-MM-DD (avoids UTC midnight shift in Asia/Manila)
+function getLocalDateString(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+// Check if request carries a valid staff/admin JWT
+function isStaffRequest(req) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  try {
+    const token = authHeader.split(' ')[1];
+    const decoded = jwt.verify(token, JWT_SECRET);
+    return ['assistant', 'admin'].includes(decoded.role);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Dispatch status email and record result in email_notifications
+function dispatchAndLogStatusEmail(db, appt, status, reason = null) {
+  const targetEmail = (appt.email || appt.patient_email || '').trim().toLowerCase();
+  if (!targetEmail || !targetEmail.includes('@')) return;
+
+  const subject = `EARIST Clinic Appointment ${status === 'NoShow' ? 'No-Show Notice' : 'Cancellation Notice'} — Ticket #${appt.reference_code}`;
+  sendAppointmentStatusEmail({
+    email: targetEmail,
+    reference_code: appt.reference_code,
+    patient_name: appt.patient_name,
+    id_number: appt.id_number,
+    appointment_date: appt.appointment_date,
+    time_slot: appt.time_slot,
+    status,
+    reason
+  }).then((emailRes) => {
+    const isOk = emailRes && emailRes.success !== false;
+    try {
+      db.prepare(`
+        INSERT INTO email_notifications (
+          appointment_id, recipient_email, subject, reference_code, template_name, status, sent_at, error_message
+        )
+        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+      `).run(
+        appt.appointment_id,
+        targetEmail,
+        subject,
+        appt.reference_code,
+        status === 'NoShow' ? 'appointment_noshow' : 'appointment_cancelled',
+        isOk ? 'Sent' : 'Failed',
+        isOk ? null : (emailRes?.error || 'Dispatch failed')
+      );
+    } catch (e) {}
+  }).catch((err) => console.error(`[Status Email Error (${status})]:`, err.message));
+}
 
 // Generate unique EARIST appointment reference code
 function generateReferenceCode() {
@@ -124,10 +181,21 @@ router.post('/send-otp', otpLimiter, async (req, res) => {
     console.warn('[Email Service Warning]:', err.message);
   }
 
+  const hasBrevo = Boolean(
+    process.env.BREVO_API_KEY &&
+    !process.env.BREVO_API_KEY.includes('your_brevo_api_key_here') &&
+    process.env.BREVO_API_KEY.trim() !== ''
+  );
+  const hasSmtp = Boolean(
+    (process.env.SMTP_HOST || process.env.BREVO_SMTP_KEY) &&
+    (process.env.SMTP_USER || process.env.BREVO_SMTP_USER)
+  );
+  const isEmailConfigured = hasBrevo || hasSmtp;
+
   return res.json({
     success: true,
     message: `Verification code sent to ${cleanEmail}. Please enter the 6-digit code to continue.`,
-    otp_code: otpCode
+    ...(isEmailConfigured ? {} : { otp_code: otpCode })
   });
 });
 
@@ -266,8 +334,8 @@ router.post('/public-book', async (req, res) => {
   const db = getDb();
 
   // 4. Email OTP Verification Check
-  if (email && email.trim()) {
-    const cleanEmail = email.toLowerCase().trim();
+  if (targetEmail) {
+    const cleanEmail = targetEmail.toLowerCase();
     const verif = db.prepare(`
       SELECT * FROM email_verifications
       WHERE email = ? AND (is_verified = 1 OR otp_code = ?) AND datetime('now') <= datetime(expires_at, '+30 minutes')
@@ -286,7 +354,7 @@ router.post('/public-book', async (req, res) => {
   }
 
   // 5. Active Appointments Cap Check (Max 3 active upcoming bookings per ID Number)
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateString();
   const activeCount = db.prepare(`
     SELECT COUNT(*) as count FROM appointments
     WHERE id_number = ? AND appointment_date >= ? AND status IN ('Pending', 'Approved', 'CheckedIn', 'OnGoing')
@@ -345,7 +413,7 @@ router.post('/public-book', async (req, res) => {
       age, gender, address, contact_number, email, patient_email, symptoms, symptom_severity, allergies, medical_history,
       assistant_id, appointment_date, time_slot, service_type, status, email_status, email_sent_at, reason
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Approved', ?, NULL, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Approved', ?, NULL, ?)
   `);
 
   const validTypes = ['student', 'academic_non_academic', 'faculty_staff', 'outsource_extension'];
@@ -375,7 +443,7 @@ router.post('/public-book', async (req, res) => {
     appointment_date,
     time_slot,
     service_type || 'General Medical Consultation',
-    cleanedEmail ? 'Pending' : 'Not Provided',
+    'Pending',
     reason ? reason.trim() : 'Campus Clinic Visit'
   );
 
@@ -996,25 +1064,42 @@ router.patch('/:id/status', authenticateToken, requireRole(['assistant', 'admin'
           diagnosis: updatedAppt.diagnosis || diagnosis || 'Clinically evaluated. Fit for regular campus activities.',
           prescription: updatedAppt.prescription || prescription || 'None prescribed.',
           dosage_instructions: updatedAppt.dosage_instructions || dosage_instructions || 'Rest adequately and maintain proper hydration.'
+        }).then((emailRes) => {
+          const isOk = emailRes && emailRes.success !== false;
+          try {
+            db.prepare(`
+              INSERT INTO email_notifications (
+                appointment_id, recipient_email, subject, reference_code, template_name, status, sent_at, error_message
+              )
+              VALUES (?, ?, ?, ?, 'prescription_summary', ?, CURRENT_TIMESTAMP, ?)
+            `).run(
+              updatedAppt.appointment_id,
+              targetPatientEmail,
+              `EARIST Clinic Consultation Summary & Prescription - Ref: ${updatedAppt.reference_code}`,
+              updatedAppt.reference_code,
+              isOk ? 'Sent' : 'Failed',
+              isOk ? null : (emailRes?.error || 'Dispatch failed')
+            );
+          } catch (notifErr) {
+            console.warn('[appointments] Warning logging prescription email notification:', notifErr.message);
+          }
         }).catch(err => {
           console.error('[Async Prescription Email Error]:', err.message);
+          try {
+            db.prepare(`
+              INSERT INTO email_notifications (
+                appointment_id, recipient_email, subject, reference_code, template_name, status, error_message
+              )
+              VALUES (?, ?, ?, ?, 'prescription_summary', 'Failed', ?)
+            `).run(
+              updatedAppt.appointment_id,
+              targetPatientEmail,
+              `EARIST Clinic Consultation Summary & Prescription - Ref: ${updatedAppt.reference_code}`,
+              updatedAppt.reference_code,
+              err.message
+            );
+          } catch (notifErr) {}
         });
-
-        try {
-          db.prepare(`
-            INSERT INTO email_notifications (
-              appointment_id, recipient_email, subject, reference_code, template_name, status
-            )
-            VALUES (?, ?, ?, ?, 'prescription_summary', 'Sent')
-          `).run(
-            updatedAppt.appointment_id,
-            targetPatientEmail,
-            `EARIST Clinic Consultation Summary & Prescription - Ref: ${updatedAppt.reference_code}`,
-            updatedAppt.reference_code
-          );
-        } catch (notifErr) {
-          console.warn('[appointments] Warning logging prescription email notification:', notifErr.message);
-        }
 
         return res.json({
           success: true,
@@ -1115,6 +1200,7 @@ router.patch('/:id/no-show', authenticateToken, requireRole(['assistant', 'admin
   }
 
   db.prepare("UPDATE appointments SET status = 'NoShow' WHERE appointment_id = ?").run(appointment.appointment_id);
+  dispatchAndLogStatusEmail(db, appointment, 'NoShow');
 
   return res.json({
     success: true,
@@ -1125,7 +1211,7 @@ router.patch('/:id/no-show', authenticateToken, requireRole(['assistant', 'admin
 // PATCH /api/appointments/:reference/reschedule - In-place reschedule keeping the same reference code
 router.patch('/:reference/reschedule', async (req, res) => {
   const { reference } = req.params;
-  const { appointment_date, time_slot, assistant_id, reschedule_reason, service_type } = req.body;
+  const { appointment_date, time_slot, assistant_id, reschedule_reason, service_type, id_number } = req.body;
   const db = getDb();
 
   if (!appointment_date || !time_slot) {
@@ -1135,9 +1221,15 @@ router.patch('/:reference/reschedule', async (req, res) => {
     });
   }
 
-  const appointment = db.prepare('SELECT * FROM appointments WHERE reference_code = ? OR appointment_id = ?').get(reference, reference);
+  const staff = isStaffRequest(req);
+  const appointment = staff
+    ? db.prepare('SELECT * FROM appointments WHERE reference_code = ? OR appointment_id = ?').get(reference, reference)
+    : db.prepare('SELECT * FROM appointments WHERE UPPER(reference_code) = UPPER(?)').get(reference);
   if (!appointment) {
     return res.status(404).json({ success: false, message: 'Appointment record not found.' });
+  }
+  if (!staff && id_number && appointment.id_number && appointment.id_number.trim().toUpperCase() !== String(id_number).trim().toUpperCase()) {
+    return res.status(403).json({ success: false, message: 'ID number does not match this appointment.' });
   }
 
   if (['Completed', 'Cancelled', 'NoShow'].includes(appointment.status)) {
@@ -1233,9 +1325,10 @@ router.patch('/:reference/reschedule', async (req, res) => {
   `).get(appointment.appointment_id);
 
   // Send updated confirmation email if patient email is present
-  if (updatedAppointment.email) {
+  const reschedEmail = (updatedAppointment.email || updatedAppointment.patient_email || '').trim().toLowerCase();
+  if (reschedEmail && reschedEmail.includes('@')) {
     sendAppointmentConfirmationEmail({
-      email: updatedAppointment.email,
+      email: reschedEmail,
       reference_code: updatedAppointment.reference_code,
       patient_name: updatedAppointment.patient_name,
       id_number: updatedAppointment.id_number,
@@ -1246,7 +1339,25 @@ router.patch('/:reference/reschedule', async (req, res) => {
       service_type: updatedAppointment.service_type,
       doctor_name: `${targetDoctor.first_name} ${targetDoctor.last_name}`,
       room_number: targetDoctor.room_number || 'Main Clinic',
-      symptoms: updatedAppointment.symptoms
+      symptoms: updatedAppointment.symptoms,
+      is_rescheduled: true
+    }).then((emailRes) => {
+      const isOk = emailRes && emailRes.success !== false;
+      try {
+        db.prepare(`
+          INSERT INTO email_notifications (
+            appointment_id, recipient_email, subject, reference_code, template_name, status, sent_at, error_message
+          )
+          VALUES (?, ?, ?, ?, 'appointment_rescheduled', ?, CURRENT_TIMESTAMP, ?)
+        `).run(
+          updatedAppointment.appointment_id,
+          reschedEmail,
+          `EARIST Clinic Appointment Rescheduled — Ticket #${updatedAppointment.reference_code}`,
+          updatedAppointment.reference_code,
+          isOk ? 'Sent' : 'Failed',
+          isOk ? null : (emailRes?.error || 'Dispatch failed')
+        );
+      } catch (e) {}
     }).catch(err => console.error('Error sending rescheduled confirmation email:', err));
   }
 
@@ -1260,12 +1371,24 @@ router.patch('/:reference/reschedule', async (req, res) => {
 // PATCH /api/appointments/:id/cancel - Cancel appointment with optional reason
 router.patch('/:id/cancel', (req, res) => {
   const { id } = req.params;
-  const { cancellation_reason, reason } = req.body || {};
+  const { cancellation_reason, reason, id_number } = req.body || {};
   const db = getDb();
 
-  const appointment = db.prepare('SELECT * FROM appointments WHERE appointment_id = ? OR reference_code = ?').get(id, id);
+  const staff = isStaffRequest(req);
+  const appointment = staff
+    ? db.prepare('SELECT * FROM appointments WHERE appointment_id = ? OR reference_code = ?').get(id, id)
+    : db.prepare('SELECT * FROM appointments WHERE UPPER(reference_code) = UPPER(?)').get(id);
   if (!appointment) {
     return res.status(404).json({ success: false, message: 'Appointment record not found.' });
+  }
+  if (!staff && id_number && appointment.id_number && appointment.id_number.trim().toUpperCase() !== String(id_number).trim().toUpperCase()) {
+    return res.status(403).json({ success: false, message: 'ID number does not match this appointment.' });
+  }
+  if (['Completed', 'Cancelled', 'NoShow'].includes(appointment.status)) {
+    return res.status(400).json({
+      success: false,
+      message: `Cannot cancel an appointment that is already ${appointment.status.toLowerCase()}.`
+    });
   }
 
   const cancelReason = cancellation_reason || reason || null;
@@ -1275,6 +1398,8 @@ router.patch('/:id/cancel', (req, res) => {
     SET status = 'Cancelled', cancelled_reason = ? 
     WHERE appointment_id = ?
   `).run(cancelReason, appointment.appointment_id);
+
+  dispatchAndLogStatusEmail(db, appointment, 'Cancelled', cancelReason);
 
   return res.json({ success: true, message: 'Appointment successfully cancelled.' });
 });

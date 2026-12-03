@@ -11,7 +11,8 @@ router.use(authenticateToken, requireRole('admin'));
 // GET /api/admin/metrics - Campus health and clinic analytics
 router.get('/metrics', (req, res) => {
   const db = getDb();
-  const today = new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   const totalDoctors = db.prepare(`SELECT COUNT(*) as count FROM assistants WHERE is_active = 1`).get().count;
   const onDutyDoctors = db.prepare(`SELECT COUNT(*) as count FROM assistants WHERE is_on_duty = 1 AND is_active = 1`).get().count;
@@ -30,9 +31,11 @@ router.get('/metrics', (req, res) => {
   const statusBreakdown = {
     Pending: 0,
     Approved: 0,
+    CheckedIn: 0,
     OnGoing: 0,
     Completed: 0,
-    Cancelled: 0
+    Cancelled: 0,
+    NoShow: 0
   };
   for (const row of statusRows) {
     statusBreakdown[row.status] = row.count;

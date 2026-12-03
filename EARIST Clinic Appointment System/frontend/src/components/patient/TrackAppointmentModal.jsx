@@ -78,10 +78,13 @@ export const TrackAppointmentModal = ({ isOpen, onClose, onReschedule, initialQu
 
     setCancelling(true);
     try {
-      const res = await fetch(`/api/appointments/${appointment.appointment_id}/cancel`, {
+      const res = await fetch(`/api/appointments/${encodeURIComponent(appointment.reference_code)}/cancel`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cancellation_reason: reason.trim() || 'Cancelled by patient' })
+        body: JSON.stringify({
+          id_number: appointment.id_number,
+          cancellation_reason: reason.trim() || 'Cancelled by patient'
+        })
       });
       const data = await res.json();
       if (data.success) {

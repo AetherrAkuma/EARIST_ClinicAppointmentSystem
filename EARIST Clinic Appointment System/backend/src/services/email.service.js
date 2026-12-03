@@ -60,6 +60,33 @@ async function sendViaBrevoApi({ to, subject, htmlContent }) {
 }
 
 /**
+ * Shared email dispatcher: Brevo REST API -> SMTP -> Console fallback
+ */
+async function dispatchEmail({ to, subject, htmlContent, label = 'EMAIL' }) {
+  const fromAddress = process.env.SMTP_FROM || process.env.BREVO_SENDER_EMAIL || '"EARIST e-Clinic" <no-reply@e-clinic.ragetech.dev>';
+
+  if (process.env.BREVO_API_KEY) {
+    const apiResult = await sendViaBrevoApi({ to, subject, htmlContent });
+    if (apiResult && apiResult.success) return apiResult;
+  }
+
+  const activeTransporter = getTransporter();
+  if (activeTransporter) {
+    try {
+      const info = await activeTransporter.sendMail({ from: fromAddress, to, subject, html: htmlContent });
+      console.log(`[Email Service - SMTP] Sent ${label} to ${to} (MessageID: ${info.messageId})`);
+      return { success: true, messageId: info.messageId, mode: 'smtp' };
+    } catch (err) {
+      console.error(`[Email Service - SMTP] Delivery Error for ${label} to ${to}:`, err.message);
+      return { success: false, error: err.message, mode: 'smtp_error' };
+    }
+  }
+
+  console.log(`[EMAIL SERVICE - LOG MODE] ${label} | To: ${to} | Subject: ${subject}`);
+  return { success: true, mode: 'logged' };
+}
+
+/**
  * Send an official appointment confirmation & ticket pass email to the patient
  * @param {Object} details
  * @param {string} details.email
@@ -88,7 +115,8 @@ async function sendAppointmentConfirmationEmail(details) {
     service_type,
     doctor_name,
     room_number,
-    symptoms
+    symptoms,
+    is_rescheduled = false
   } = details;
 
   if (!email || !email.includes('@')) {
@@ -104,7 +132,9 @@ async function sendAppointmentConfirmationEmail(details) {
       : 'Academic / Non-Academic Personnel';
 
   const fromAddress = process.env.SMTP_FROM || process.env.BREVO_SENDER_EMAIL || '"EARIST e-Clinic" <no-reply@uplift.ragetech.dev>';
-  const subject = `EARIST Clinic Appointment Confirmation — Ticket #${reference_code}`;
+  const subject = is_rescheduled
+    ? `EARIST Clinic Appointment Rescheduled — Ticket #${reference_code}`
+    : `EARIST Clinic Appointment Confirmation — Ticket #${reference_code}`;
 
   const cleanDoctor = (doctor_name || 'Assigned Officer').replace(/^Dr\.?\s+/i, '').trim();
   const doctorDisplay = cleanDoctor.toLowerCase() === 'assigned officer' ? 'Assigned Officer' : `Dr. ${cleanDoctor}`;
@@ -144,7 +174,7 @@ async function sendAppointmentConfirmationEmail(details) {
         <div class="body">
           <div style="text-align: center;">
             <span class="badge">Official Consultation Pass</span>
-            <h2 style="margin: 12px 0 6px; font-size: 18px; color: #0f172a;">Appointment Confirmed</h2>
+            <h2 style="margin: 12px 0 6px; font-size: 18px; color: #0f172a;">${is_rescheduled ? 'Appointment Rescheduled' : 'Appointment Confirmed'}</h2>
             <p style="margin: 0; font-size: 13px; color: #64748b;">
               Hello <strong>${patient_name}</strong>, your clinic consultation request has been recorded into the official Daily Clinic Visit Logsheet.
             </p>
@@ -261,9 +291,6 @@ async function sendOtpVerificationEmail(email, otpCode) {
 
   const subject = `Your EARIST Clinic Verification Code: ${otpCode}`;
   const fromAddress = process.env.SMTP_FROM || process.env.BREVO_SENDER_EMAIL || '"EARIST e-Clinic" <no-reply@uplift.ragetech.dev>';
-
-  const cleanDoctor = (doctor_name || 'Assigned Officer').replace(/^Dr\.?\s+/i, '').trim();
-  const doctorDisplay = cleanDoctor.toLowerCase() === 'assigned officer' ? 'Assigned Officer' : `Dr. ${cleanDoctor}`;
 
   const htmlContent = `
 <!DOCTYPE html>
@@ -631,8 +658,87 @@ async function sendPrescriptionEmail(details) {
   }
 }
 
+/**
+ * Send a status update email for Cancelled or NoShow appointments
+ */
+async function sendAppointmentStatusEmail(details) {
+  const {
+    email,
+    reference_code,
+    patient_name,
+    id_number,
+    appointment_date,
+    time_slot,
+    status,
+    reason
+  } = details;
+
+  if (!email || !email.includes('@')) {
+    return { success: false, message: 'Invalid or missing email' };
+  }
+
+  const statusMeta = {
+    Cancelled: {
+      title: 'Appointment Cancelled',
+      badge: 'CANCELLED',
+      accent: '#be123c',
+      bg: '#fff1f2',
+      message: 'Your campus clinic appointment has been cancelled.',
+      guidance: 'If you still need medical or dental assistance, you may book a new slot anytime on the EARIST Clinic Portal.'
+    },
+    NoShow: {
+      title: 'Appointment Marked as No-Show',
+      badge: 'NO-SHOW',
+      accent: '#b45309',
+      bg: '#fffbeb',
+      message: 'You were not able to check in for your scheduled clinic consultation.',
+      guidance: 'If you still need a consultation, please schedule a new appointment on the EARIST Clinic Portal or visit the clinic desk.'
+    }
+  }[status] || {
+    title: `Appointment Status Update: ${status}`,
+    badge: String(status || 'UPDATED').toUpperCase(),
+    accent: '#334155',
+    bg: '#f8fafc',
+    message: `Your appointment status has been updated to ${status}.`,
+    guidance: 'Track your appointment anytime using your Reference Code on the EARIST Clinic Portal.'
+  };
+
+  const subject = `EARIST Clinic ${statusMeta.title} — Ticket #${reference_code}`;
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8" /><title>${statusMeta.title}</title></head>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
+      <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0;">
+        <div style="background-color: #800020; padding: 24px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 18px; font-weight: 800;">EARIST HEALTH SERVICES DIRECTORATE</h1>
+          <p style="color: #fde68a; margin: 6px 0 0 0; font-size: 12px; font-weight: 700; text-transform: uppercase;">${statusMeta.title}</p>
+        </div>
+        <div style="padding: 24px;">
+          <p style="font-size: 14px; margin: 0 0 16px 0;">Hello <strong>${patient_name || 'Patient'}</strong> (${id_number || 'N/A'}),</p>
+          <p style="font-size: 14px; color: #475569; margin: 0 0 18px 0;">${statusMeta.message}</p>
+          <div style="background: ${statusMeta.bg}; border-left: 4px solid ${statusMeta.accent}; padding: 14px 16px; border-radius: 8px; margin-bottom: 18px;">
+            <div style="font-size: 11px; font-weight: 800; color: ${statusMeta.accent}; letter-spacing: 0.8px;">STATUS: ${statusMeta.badge}</div>
+            <div style="font-size: 13px; margin-top: 6px;"><strong>Reference Code:</strong> ${reference_code}</div>
+            <div style="font-size: 13px; margin-top: 4px;"><strong>Original Schedule:</strong> ${appointment_date} • ${time_slot}</div>
+            ${reason ? `<div style="font-size: 13px; margin-top: 4px;"><strong>Note / Reason:</strong> ${reason}</div>` : ''}
+          </div>
+          <p style="font-size: 13px; color: #475569; margin: 0;">${statusMeta.guidance}</p>
+        </div>
+        <div style="background: #f1f5f9; padding: 14px 24px; text-align: center; font-size: 11px; color: #64748b;">
+          EARIST Manila Campus • Nagtahan, Sampaloc, Manila • Trunkline: (02) 8716-6273 Ext. 104
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  return dispatchEmail({ to: email, subject, htmlContent, label: `${status} Notice` });
+}
+
 module.exports = {
   sendAppointmentConfirmationEmail,
   sendOtpVerificationEmail,
-  sendPrescriptionEmail
+  sendPrescriptionEmail,
+  sendAppointmentStatusEmail
 };

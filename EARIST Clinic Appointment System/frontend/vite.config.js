@@ -8,9 +8,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
-    hmr: {
-      clientPort: 443
-    },
+    ...(process.env.VITE_HTTPS_TUNNEL === 'true' ? { hmr: { clientPort: 443 } } : {}),
     proxy: {
       '/api': {
         target: process.env.VITE_BACKEND_URL || 'http://127.0.0.1:5000',

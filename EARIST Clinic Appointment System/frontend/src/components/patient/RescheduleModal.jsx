@@ -60,13 +60,17 @@ export const RescheduleModal = ({ isOpen, onClose, appointment, onRescheduleSucc
     fetch(`/api/doctors/${selectedDoctorId}/available-slots?date=${encodeURIComponent(selectedDate)}`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.success && data.slots) {
-          setAvailableSlots(data.slots);
-          if (data.slots.length > 0) {
-            setSelectedSlot(data.slots[0]);
+        if (data.success && data.is_available !== false) {
+          const slots = data.available_slots || data.slots || [];
+          setAvailableSlots(slots);
+          if (slots.length > 0) {
+            setSelectedSlot(slots[0]);
           }
         } else {
           setAvailableSlots([]);
+          if (data.is_available === false && data.message) {
+            setErrorMessage(data.message);
+          }
         }
       })
       .catch((err) => {
@@ -95,6 +99,7 @@ export const RescheduleModal = ({ isOpen, onClose, appointment, onRescheduleSucc
           appointment_date: selectedDate,
           time_slot: selectedSlot,
           assistant_id: selectedDoctorId,
+          id_number: appointment.id_number,
           reschedule_reason: reason.trim() || 'Schedule adjustment by patient'
         })
       });
