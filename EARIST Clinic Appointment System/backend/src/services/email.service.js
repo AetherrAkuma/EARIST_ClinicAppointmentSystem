@@ -139,101 +139,137 @@ async function sendAppointmentConfirmationEmail(details) {
   const cleanDoctor = (doctor_name || 'Assigned Officer').replace(/^Dr\.?\s+/i, '').trim();
   const doctorDisplay = cleanDoctor.toLowerCase() === 'assigned officer' ? 'Assigned Officer' : `Dr. ${cleanDoctor}`;
 
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&color=580016&bgcolor=FFFFFF&margin=4&data=${encodeURIComponent(reference_code)}`;
+  const passTitle = is_rescheduled ? 'Appointment Rescheduled!' : 'Appointment Successfully Reserved!';
+  const passBadge = is_rescheduled ? 'RESCHEDULED PRIORITY PASS' : 'VERIFIED PRIORITY PASS';
+
   const htmlContent = `
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <title>EARIST Clinic Ticket</title>
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b; }
-        .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
-        .header { background: #800020; padding: 28px 24px; color: #ffffff; text-align: center; }
-        .header h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
-        .header p { margin: 6px 0 0; font-size: 13px; color: #fde68a; }
-        .body { padding: 28px 24px; }
-        .badge { display: inline-block; background: #fef3c7; color: #92400e; padding: 4px 12px; border-radius: 9999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fcd34d; }
-        .ref-box { background: #f8fafc; border: 2px dashed #800020; border-radius: 12px; padding: 20px; margin: 20px 0; text-align: center; }
-        .ref-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #64748b; margin-bottom: 6px; }
-        .ref-code { font-family: monospace; font-size: 28px; font-weight: 800; color: #580016; letter-spacing: 2px; }
-        .details-table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-        .details-table td { padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; vertical-align: top; }
-        .details-label { color: #64748b; font-weight: 600; width: 38%; }
-        .details-value { color: #0f172a; font-weight: 700; }
-        .notice { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 16px; margin-top: 24px; font-size: 12px; color: #166534; line-height: 1.5; }
-        .footer { padding: 20px 24px; background: #f1f5f9; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; }
-      </style>
+      <title>EARIST Clinic Ticket Pass</title>
     </head>
-    <body>
-      <div class="card">
-        <div class="header">
-          <h1>EARIST CLINIC APPOINTMENT CONFIRMATION</h1>
-          <p>Health & Wellness Services Directorate • Manila Campus</p>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 20px; color: #1e293b;">
+      <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);">
+
+        <!-- Top Confirmation Banner -->
+        <div style="padding: 24px 24px 16px; text-align: center; background-color: #ffffff;">
+          <span style="display: inline-block; background-color: #fef3c7; color: #92400e; padding: 4px 12px; border-radius: 9999px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; border: 1px solid #fcd34d;">
+            • OFFICIAL CLINIC TICKET PASS
+          </span>
+          <h1 style="margin: 10px 0 4px; font-size: 20px; font-weight: 800; color: #0f172a;">${passTitle}</h1>
+          <p style="margin: 0; font-size: 12px; color: #64748b;">
+            Please present this verified pass or QR code at the clinic triage reception upon arrival.
+          </p>
         </div>
-        <div class="body">
-          <div style="text-align: center;">
-            <span class="badge">Official Consultation Pass</span>
-            <h2 style="margin: 12px 0 6px; font-size: 18px; color: #0f172a;">${is_rescheduled ? 'Appointment Rescheduled' : 'Appointment Confirmed'}</h2>
-            <p style="margin: 0; font-size: 13px; color: #64748b;">
-              Hello <strong>${patient_name}</strong>, your clinic consultation request has been recorded into the official Daily Clinic Visit Logsheet.
-            </p>
-          </div>
 
-          <div class="ref-box">
-            <div class="ref-label">Your Tracking & Reference Code</div>
-            <div class="ref-code">${reference_code}</div>
-            <p style="margin: 8px 0 0; font-size: 11px; color: #64748b;">
-              Present this code at the clinic triage desk on your arrival date.
-            </p>
-          </div>
+        <!-- Inner Ticket Pass Card (Matches Web Portal Design) -->
+        <div style="margin: 0 20px 20px; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden;">
 
-          <table class="details-table">
+          <!-- Maroon Ticket Header -->
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #800020; color: #ffffff;">
             <tr>
-              <td class="details-label">Patient Name:</td>
-              <td class="details-value">${patient_name}</td>
-            </tr>
-            <tr>
-              <td class="details-label">ID Number:</td>
-              <td class="details-value">${id_number}</td>
-            </tr>
-            <tr>
-              <td class="details-label">Visitor Classification:</td>
-              <td class="details-value">${categoryLabel}</td>
-            </tr>
-            <tr>
-              <td class="details-label">College / Department:</td>
-              <td class="details-value">${department || 'N/A'}</td>
-            </tr>
-            <tr>
-              <td class="details-label">Scheduled Date:</td>
-              <td class="details-value">${appointment_date}</td>
-            </tr>
-            <tr>
-              <td class="details-label">Arrival Window:</td>
-              <td class="details-value">${time_slot}</td>
-            </tr>
-            <tr>
-              <td class="details-label">Consultation Service:</td>
-              <td class="details-value">${service_type}</td>
-            </tr>
-            <tr>
-              <td class="details-label">Attending Medical Officer:</td>
-              <td class="details-value">${doctorDisplay} (${room_number || 'Main Clinic Rm 101'})</td>
-            </tr>
-            <tr>
-              <td class="details-label">Reported Complaints:</td>
-              <td class="details-value">${symptoms || 'General Consultation'}</td>
+              <td style="padding: 14px 18px; vertical-align: middle;">
+                <div style="font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: #ffffff;">
+                  EARIST HEALTH SERVICES CLINIC
+                </div>
+                <div style="font-size: 11px; color: #fde68a; margin-top: 2px;">
+                  Manila Main Campus • Nagtahan, Sampaloc
+                </div>
+              </td>
+              <td align="right" style="padding: 14px 18px; vertical-align: middle;">
+                <span style="display: inline-block; background-color: #580016; color: #fde68a; border: 1px solid #9e1b32; padding: 4px 10px; border-radius: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;">
+                  ${passBadge}
+                </span>
+              </td>
             </tr>
           </table>
 
-          <div class="notice">
-            <strong>Arrival Reminder:</strong> Please proceed directly to the Ground Floor Main Administration Clinic Wing at Nagtahan, Sampaloc during your scheduled consultation window. You can also track your live ticket and queue status anytime on the EARIST Clinic Portal using this Reference Code or your registered ID/Email.
+          <!-- Reference Code Row -->
+          <div style="padding: 16px 18px 12px; border-bottom: 1px solid #f1f5f9;">
+            <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.8px;">
+              BOOKING REFERENCE CODE
+            </div>
+            <div style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 26px; font-weight: 800; color: #580016; letter-spacing: 2px; margin-top: 4px;">
+              ${reference_code}
+            </div>
           </div>
+
+          <!-- 2-Column Details + QR Code -->
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="padding: 16px 18px;">
+            <tr>
+              <!-- Left Column: Patient & Station Details -->
+              <td style="vertical-align: top; padding-right: 12px;">
+                <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td width="50%" style="padding-bottom: 14px; padding-right: 8px; vertical-align: top;">
+                      <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.6px;">PATIENT NAME:</div>
+                      <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">${patient_name}</div>
+                      <div style="font-size: 11px; color: #64748b; margin-top: 1px;">${id_number}</div>
+                    </td>
+                    <td width="50%" style="padding-bottom: 14px; vertical-align: top;">
+                      <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.6px;">VISITOR CATEGORY:</div>
+                      <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">${categoryLabel}</div>
+                      <div style="font-size: 11px; color: #64748b; margin-top: 1px;">${department || 'N/A'}</div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td width="50%" style="padding-right: 8px; vertical-align: top;">
+                      <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.6px;">CONSULTATION SERVICE:</div>
+                      <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">${service_type || 'General Medical Consultation'}</div>
+                      <div style="font-size: 11px; color: #64748b; margin-top: 1px;">${symptoms || 'Standard Campus Care'}</div>
+                    </td>
+                    <td width="50%" style="vertical-align: top;">
+                      <div style="font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.6px;">STATION &amp; DOCTOR:</div>
+                      <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-top: 2px;">${doctorDisplay}</div>
+                      <div style="font-size: 11px; color: #64748b; margin-top: 1px;">${room_number || 'Main Clinic Rm 101'}</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+
+              <!-- Right Column: Quick-Scan QR Code -->
+              <td width="132" align="center" style="vertical-align: middle; text-align: center;">
+                <div style="display: inline-block; padding: 8px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+                  <img src="${qrUrl}" width="108" height="108" alt="QR Pass ${reference_code}" style="display: block; border-radius: 6px;" />
+                </div>
+                <div style="font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.7px; margin-top: 6px;">
+                  SCAN AT TRIAGE DESK
+                </div>
+              </td>
+            </tr>
+          </table>
+
+          <!-- Scheduled Arrival Window Bar -->
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border-top: 1px solid #e2e8f0;">
+            <tr>
+              <td style="padding: 12px 18px; vertical-align: middle;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.6px;">
+                  SCHEDULED ARRIVAL WINDOW:
+                </div>
+                <div style="font-size: 13px; font-weight: 800; color: #0f172a; margin-top: 2px;">
+                  ${appointment_date} • ${time_slot}
+                </div>
+              </td>
+              <td align="right" style="padding: 12px 18px; vertical-align: middle;">
+                <span style="display: inline-block; background-color: #ffffff; color: #475569; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 9999px; font-size: 10px; font-weight: 700;">
+                  Buffer: 15–30 min arrival
+                </span>
+              </td>
+            </tr>
+          </table>
         </div>
 
-        <div class="footer">
-          <p style="margin: 0 0 4px;"><strong>Eulogio "Amang" Rodriguez Institute of Science and Technology</strong></p>
+        <!-- Triage Reminder -->
+        <div style="margin: 0 20px 20px; background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 12px 14px; font-size: 12px; color: #92400e; line-height: 1.5;">
+          <strong>Triage Reminder:</strong> Please present your physical EARIST Student ID or validated Registration Form (COR) upon arrival at the Ground Floor Main Administration Clinic Wing.
+        </div>
+
+        <!-- Footer -->
+        <div style="padding: 16px 24px; background-color: #f1f5f9; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          <p style="margin: 0 0 3px;"><strong>Eulogio "Amang" Rodriguez Institute of Science and Technology</strong></p>
           <p style="margin: 0;">Nagtahan St., Sampaloc, City of Manila • Trunkline: (02) 8716-6273 Ext. 104</p>
         </div>
       </div>

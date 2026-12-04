@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../common/Modal';
 import { Badge } from '../common/Badge';
 import { TicketQRCode } from '../common/TicketQRCode';
+import { QRScannerModal } from '../common/QRScannerModal';
 import { RescheduleModal } from './RescheduleModal';
 import { downloadICSFile } from '../../utils/calendar';
 import {
@@ -28,6 +29,7 @@ export const TrackAppointmentModal = ({ isOpen, onClose, onReschedule, initialQu
   const [checkingIn, setCheckingIn] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
   const [isRescheduleOpen, setIsRescheduleOpen] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   const performSearch = async (targetQuery) => {
     const q = (targetQuery !== undefined ? targetQuery : query || '').trim();
@@ -146,7 +148,7 @@ export const TrackAppointmentModal = ({ isOpen, onClose, onReschedule, initialQu
     >
       <div className="space-y-6">
         {/* Search Bar */}
-        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2.5">
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -158,13 +160,24 @@ export const TrackAppointmentModal = ({ isOpen, onClose, onReschedule, initialQu
               className="w-full pl-11 pr-4 py-3 rounded-xl border border-slate-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-earist-crimson/20 focus:border-earist-crimson font-medium"
             />
           </div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full sm:w-auto px-6 py-3 rounded-xl text-sm font-bold text-white earist-gradient hover:brightness-105 shadow-xs shrink-0 flex items-center justify-center gap-2 cursor-pointer transition-colors"
-          >
-            {loading ? 'Searching...' : 'Track Ticket'}
-          </button>
+          <div className="flex gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsScannerOpen(true)}
+              className="px-3.5 py-3 rounded-xl text-xs sm:text-sm font-bold text-[#800020] bg-red-50 hover:bg-red-100 border border-red-200 shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              title="Scan Ticket QR Code"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>Scan QR</span>
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex-1 sm:flex-none px-5 py-3 rounded-xl text-sm font-bold text-white earist-gradient hover:brightness-105 shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              {loading ? 'Searching...' : 'Track Ticket'}
+            </button>
+          </div>
         </form>
 
         {error && (
@@ -413,6 +426,16 @@ export const TrackAppointmentModal = ({ isOpen, onClose, onReschedule, initialQu
       onClose={() => setIsRescheduleOpen(false)}
       appointment={appointment}
       onRescheduleSuccess={handleRescheduleSuccess}
+    />
+
+    {/* QR Code Scanner Modal */}
+    <QRScannerModal
+      isOpen={isScannerOpen}
+      onClose={() => setIsScannerOpen(false)}
+      onScan={(scannedCode) => {
+        setQuery(scannedCode);
+        performSearch(scannedCode);
+      }}
     />
   </>
 );

@@ -68,7 +68,7 @@ const MainApp = () => {
         onOpenTrack={handleOpenTrack}
       />
 
-      <main className="flex-1 pb-20 sm:pb-0">
+      <main className="flex-1 pb-16 sm:pb-0">
         <Suspense
           fallback={
             <div className="min-h-[50vh] flex items-center justify-center">
@@ -131,7 +131,7 @@ const MainApp = () => {
               setIsBookingOpen(false);
               setBookingInitialData(null);
             }}
-            onBookingSuccess={() => {}}
+            onBookingSuccess={() => { }}
             initialData={bookingInitialData}
           />
         )}
@@ -153,9 +153,9 @@ const MainApp = () => {
       </Suspense>
 
       {/* Campus Footer */}
-      <footer className="bg-slate-900 text-slate-400 py-10 border-t border-slate-800 text-xs">
+      <footer className="bg-slate-900 text-slate-400 py-6 sm:py-10 border-t border-[#800020]/30 shadow-[0_-10px_30px_-12px_rgba(128,0,32,0.25)] text-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-8 pb-8 border-b border-slate-800">
+          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-5 sm:gap-8 pb-5 sm:pb-8 border-b border-slate-800">
             <div className="space-y-2">
               <h4 className="font-bold text-white text-sm">
                 EARIST Manila Campus Health Services
@@ -195,7 +195,7 @@ const MainApp = () => {
       {/* Native-Like Mobile Bottom Navigation Bar (App Dock) */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-3 py-1.5 flex items-center justify-around sm:hidden select-none"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 py-1 flex items-center justify-around sm:hidden select-none"
       >
         <button
           type="button"
@@ -203,41 +203,40 @@ const MainApp = () => {
             setCurrentView('home');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer ${
-            currentView === 'home' && !user ? 'text-earist-crimson font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
-          }`}
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-lg transition-all cursor-pointer ${currentView === 'home' && !user ? 'text-earist-crimson font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
+            }`}
         >
-          <Home className="w-5 h-5 mb-0.5" />
+          <Home className="w-4 h-4 mb-0.5" />
           <span className="text-[10px] tracking-tight">Home</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleOpenTrack('')}
-          className="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-slate-500 hover:text-slate-900 font-medium transition-all cursor-pointer"
+          className="flex flex-col items-center justify-center py-1 px-2 rounded-lg text-slate-500 hover:text-slate-900 font-medium transition-all cursor-pointer"
         >
-          <Search className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] tracking-tight">Track Ticket</span>
+          <Search className="w-4 h-4 mb-0.5" />
+          <span className="text-[10px] tracking-tight">Track</span>
         </button>
 
         {/* Elevated Center Booking Action Button */}
         <button
           type="button"
           onClick={() => handleOpenBooking(null)}
-          className="-mt-5 w-14 h-14 rounded-full earist-gradient text-white flex flex-col items-center justify-center shadow-lg shadow-crimson-900/30 border-4 border-white active:scale-95 transition-transform cursor-pointer group"
+          className="-mt-3 w-11 h-11 rounded-full earist-gradient text-white flex flex-col items-center justify-center shadow-md shadow-crimson-900/25 border-2 border-white active:scale-95 transition-transform cursor-pointer group"
           aria-label="Direct Clinic Booking"
         >
-          <CalendarCheck className="w-6 h-6 text-earist-gold group-hover:scale-110 transition-transform" />
-          <span className="text-[9px] font-extrabold text-amber-200 uppercase tracking-tighter">Book</span>
+          <CalendarCheck className="w-4 h-4 text-earist-gold group-hover:scale-110 transition-transform" />
+          <span className="text-[8px] font-extrabold text-amber-200 uppercase tracking-tighter leading-none mt-0.5">Book</span>
         </button>
 
         <a
           href="tel:0287166273"
-          className="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-emerald-700 font-medium transition-all"
+          className="flex flex-col items-center justify-center py-1 px-2 rounded-lg text-emerald-700 font-medium transition-all"
           title="Emergency Hotline"
         >
-          <Phone className="w-5 h-5 mb-0.5 text-emerald-600" />
-          <span className="text-[10px] tracking-tight">Clinic Dial</span>
+          <Phone className="w-4 h-4 mb-0.5 text-emerald-600" />
+          <span className="text-[10px] tracking-tight">Dial</span>
         </a>
 
         {user ? (
@@ -246,23 +245,22 @@ const MainApp = () => {
             onClick={() => {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-earist-crimson font-bold cursor-pointer"
+            className="flex flex-col items-center justify-center py-1 px-2 rounded-lg text-earist-crimson font-bold cursor-pointer"
           >
-            <div className="w-5 h-5 rounded-full bg-earist-crimson text-white text-[10px] font-bold flex items-center justify-center mb-0.5">
+            <div className="w-4 h-4 rounded-full bg-earist-crimson text-white text-[9px] font-bold flex items-center justify-center mb-0.5">
               {isAdmin ? 'A' : isDoctor ? 'Dr' : 'St'}
             </div>
-            <span className="text-[10px] tracking-tight truncate max-w-[50px]">{user.first_name}</span>
+            <span className="text-[10px] tracking-tight truncate max-w-[48px]">{user.first_name}</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={() => setCurrentView('login')}
-            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all cursor-pointer ${
-              currentView === 'login' ? 'text-earist-crimson font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
-            }`}
+            className={`flex flex-col items-center justify-center py-1 px-2 rounded-lg transition-all cursor-pointer ${currentView === 'login' ? 'text-earist-crimson font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
+              }`}
           >
-            <UserCheck className="w-5 h-5 mb-0.5" />
-            <span className="text-[10px] tracking-tight">Staff Login</span>
+            <UserCheck className="w-4 h-4 mb-0.5" />
+            <span className="text-[10px] tracking-tight">Staff</span>
           </button>
         )}
       </nav>

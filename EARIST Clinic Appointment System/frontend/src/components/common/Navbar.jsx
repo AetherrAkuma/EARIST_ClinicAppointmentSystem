@@ -29,19 +29,19 @@ export const Navbar = ({ currentTab, onNavigate, onOpenBooking, onOpenTrack }) =
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-xs">
+      <header className="sticky top-0 z-40 bg-white border-t-4 border-t-[#800020] border-b border-slate-200 shadow-xs">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 sm:h-20">
+          <div className="flex items-center justify-between h-14 sm:h-20">
             {/* Brand Logo & Name */}
             <div
               onClick={() => {
                 closeMenu();
                 if (onNavigate) onNavigate('home');
               }}
-              className="flex items-center gap-2.5 sm:gap-4 cursor-pointer group select-none min-w-0"
+              className="flex items-center gap-2 sm:gap-4 cursor-pointer group select-none min-w-0"
             >
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl earist-gradient flex items-center justify-center shadow-xs group-hover:scale-102 transition-transform duration-150 shrink-0">
-                <Activity className="w-5 h-5 sm:w-6 sm:h-6 text-earist-gold" />
+              <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl earist-gradient flex items-center justify-center shadow-xs group-hover:scale-102 transition-transform duration-150 shrink-0">
+                <Activity className="w-4 h-4 sm:w-6 sm:h-6 text-earist-gold" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -127,23 +127,23 @@ export const Navbar = ({ currentTab, onNavigate, onOpenBooking, onOpenTrack }) =
             </div>
 
             {/* Mobile Actions: Emergency Call & Hamburger Button */}
-            <div className="flex sm:hidden items-center gap-2">
+            <div className="flex sm:hidden items-center gap-1.5">
               <a
                 href="tel:0287166273"
-                className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shadow-xs"
+                className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shadow-xs"
                 title="Call Emergency Clinic Trunkline"
                 aria-label="Emergency call"
               >
-                <PhoneCall className="w-4 h-4" />
+                <PhoneCall className="w-3.5 h-3.5" />
               </a>
 
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-200 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-200 transition-colors cursor-pointer"
                 aria-label="Toggle navigation menu"
               >
-                {mobileMenuOpen ? <X className="w-5 h-5 text-earist-crimson" /> : <Menu className="w-5 h-5" />}
+                {mobileMenuOpen ? <X className="w-4 h-4 text-earist-crimson" /> : <Menu className="w-4 h-4" />}
               </button>
             </div>
           </div>

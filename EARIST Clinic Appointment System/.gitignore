@@ -3,6 +3,7 @@ backend/node_modules
 frontend/dist
 backend/dist
 backend/.env
+frontend/.env
 backend/backups/
 *.db-wal
 *.db-shm

@@ -7,7 +7,7 @@
     scroll-behavior: smooth;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
   }
-  
+
   body {
     @apply bg-slate-50 text-slate-800 antialiased min-h-screen selection:bg-amber-400 selection:text-amber-950;
   }

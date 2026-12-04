@@ -31,12 +31,12 @@ export const Modal = ({ isOpen, onClose, title, subtitle, children, maxWidth = '
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 30 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className={`relative w-full ${maxWidth} bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden z-10 max-h-[92vh] sm:max-h-[88vh] flex flex-col`}
+            className={`relative w-full ${maxWidth} bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden z-10 max-h-[88vh] flex flex-col`}
           >
             {/* Header with Mobile Drag Indicator */}
-            <div className="px-4 sm:px-8 pt-3 pb-4 sm:py-5 bg-[#800020] text-white flex flex-col justify-between border-b border-[#9e1b32] shrink-0">
+            <div className="px-4 sm:px-8 pt-2.5 pb-3 sm:py-5 bg-[#800020] text-white flex flex-col justify-between border-b border-[#9e1b32] shrink-0">
               {/* Drag Handle (Mobile only) */}
-              <div className="w-12 h-1.5 bg-white/30 rounded-full mx-auto mb-2 sm:hidden shrink-0" />
+              <div className="w-10 h-1 bg-white/30 rounded-full mx-auto mb-1.5 sm:hidden shrink-0" />
 
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 pr-2">
@@ -59,7 +59,7 @@ export const Modal = ({ isOpen, onClose, title, subtitle, children, maxWidth = '
             </div>
 
             {/* Body */}
-            <div className="p-4 sm:p-8 overflow-y-auto flex-1 overscroll-contain">{children}</div>
+            <div className="p-3.5 sm:p-8 overflow-y-auto flex-1 overscroll-contain">{children}</div>
           </motion.div>
         </div>
       )}

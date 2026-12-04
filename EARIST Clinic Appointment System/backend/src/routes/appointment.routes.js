@@ -1192,7 +1192,8 @@ router.patch('/:reference/check-in', trackLimiter, (req, res) => {
   const { reference } = req.params;
   const { id_number } = req.body || {};
   const db = getDb();
-  const staff = isStaffRequest(req);
+  const authUser = getAuthenticatedUser(req);
+  const staff = Boolean(authUser && ['assistant', 'admin'].includes(authUser.role));
 
   const appointment = staff
     ? db.prepare(`
@@ -1212,6 +1213,22 @@ router.patch('/:reference/check-in', trackLimiter, (req, res) => {
 
   if (!appointment) {
     return res.status(404).json({ success: false, message: 'Appointment not found.' });
+  }
+
+  if (staff && authUser.role === 'assistant') {
+    let doctorAssistantId = authUser.assistant_id;
+    if (!doctorAssistantId) {
+      const ast = db.prepare('SELECT assistant_id FROM assistants WHERE user_id = ?').get(authUser.id);
+      doctorAssistantId = ast ? ast.assistant_id : null;
+    }
+    if (doctorAssistantId && Number(appointment.assistant_id) !== Number(doctorAssistantId)) {
+      const docName = `${appointment.doctor_first_name || ''} ${appointment.doctor_last_name || ''}`.trim();
+      const docDisplay = /^dr\.?\s/i.test(docName) ? docName : `Dr. ${docName}`;
+      return res.status(403).json({
+        success: false,
+        message: `This appointment (${appointment.reference_code}) is assigned to ${docDisplay} (${appointment.room_number || 'another station'}), not your station.`
+      });
+    }
   }
 
   if (!staff) {
